@@ -2,6 +2,33 @@
 
 > **[한국어 문서는 아래에 있습니다](#-기능) / Korean documentation below**
 
+## Security-hardened stdio fork
+
+The default `secure-stdio` branch of `hspark-res/korean-patent-mcp` is a local-only fork based on upstream commit `6fff5ddb8da9e8e890496b7cd8bda4211a95d302`. It keeps the upstream MIT license and history while applying the security changes documented in `LOCAL_SECURITY_NOTES.md`.
+
+This branch supports MCP over local `stdio` only. The upstream Smithery and public HTTP modes are intentionally removed.
+
+```bash
+git clone https://github.com/hspark-res/korean-patent-mcp.git
+cd korean-patent-mcp
+uv sync --locked --no-dev
+codex mcp add korean-patent -- "$PWD/.venv/bin/korean-patent-mcp"
+```
+
+Set `KIPRIS_API_KEY` in the environment that launches Codex, then restart Codex. Do not commit the key or place it in a project `.env` file.
+
+### Request budget and cache
+
+- KIPRIS Plus gives free accounts 1,000 calls per month across API products.
+- This fork defaults to a conservative local budget of 950 network requests per KST month.
+- Identical responses are cached locally: applicant search for 1 day, patent detail for 30 days, and citing-patent results for 7 days.
+- Cache hits do not consume the local budget. Every retry and failed network attempt is counted conservatively.
+- State is stored without SQLite under `~/.cache/korean-patent-mcp/` using atomic files compatible with Lustre.
+- `kipris_get_local_usage` reports this MCP's local count. It cannot see calls made by other programs using the same KIPRIS account.
+- Set `KIPRIS_MONTHLY_BUDGET` to a value from 1 to 1000 to lower the local cap.
+
+The historical upstream documentation below may mention Smithery or HTTP deployment; those modes do not apply to this branch.
+
 MCP (Model Context Protocol) server for KIPRIS (Korean Intellectual Property Rights Information Service) API.
 
 ## English Documentation
