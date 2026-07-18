@@ -3,17 +3,12 @@ Korean Patent MCP Server
 한국 특허정보 검색서비스를 위한 MCP 서버 (Smithery Container 배포용)
 """
 import json
-import os
 import sys
 from typing import Optional
 
-import uvicorn
 from mcp.server.fastmcp import FastMCP
-from mcp.server.transport_security import TransportSecuritySettings
-from starlette.middleware.cors import CORSMiddleware
 
 from .kipris_api import KiprisAPIClient, KiprisConfig
-from .middleware import SmitheryConfigMiddleware, smithery_context
 
 
 # =========================================================================
@@ -40,34 +35,6 @@ def get_kipris_client() -> Optional[KiprisAPIClient]:
 
 def get_init_error() -> Optional[str]:
     return _init_error
-
-
-def init_client_with_key(api_key: str) -> None:
-    """API 키로 클라이언트 초기화"""
-    global _kipris_client, _init_error
-    try:
-        os.environ["KIPRIS_API_KEY"] = api_key
-        config = KiprisConfig(api_key=api_key)
-        _kipris_client = KiprisAPIClient(config)
-        _init_error = None
-    except ValueError as e:
-        _init_error = str(e)
-
-
-# =========================================================================
-# Config Access Helpers (per-request configuration)
-# =========================================================================
-
-def get_request_config() -> dict:
-    """Get full config from current request context."""
-    # ContextVar에서 직접 설정을 가져옴 (middleware에서 저장한 값)
-    return smithery_context.get()
-
-
-def get_config_value(key: str, default=None):
-    """Get a specific config value from current request."""
-    config = get_request_config()
-    return config.get(key, default)
 
 
 # =========================================================================
@@ -149,13 +116,7 @@ def format_citing_patents_markdown(citations: list, base_app_num: str) -> str:
 # MCP Server Setup
 # =========================================================================
 
-# Disable DNS rebinding protection to allow Smithery to connect
-# Or explicitly allow Smithery origins
-transport_security = TransportSecuritySettings(
-    enable_dns_rebinding_protection=False,  # Disable for Smithery compatibility
-)
-
-mcp = FastMCP("korean_patent_mcp", transport_security=transport_security)
+mcp = FastMCP("korean_patent_mcp")
 
 
 # =========================================================================
@@ -179,11 +140,6 @@ async def kipris_search_patents(
         status: 상태 필터 ('A': 공개, 'R': 등록, 'J': 거절, None: 전체)
         response_format: 응답 형식 ('markdown' 또는 'json')
     """
-    # Get API key from session config or environment
-    api_key = get_config_value("kiprisApiKey") or os.getenv("KIPRIS_API_KEY", "")
-    if api_key:
-        init_client_with_key(api_key)
-    
     client = get_kipris_client()
     if client is None:
         error = get_init_error() or "API 클라이언트 초기화 실패. KIPRIS_API_KEY를 설정해주세요."
@@ -215,11 +171,6 @@ async def kipris_get_patent_detail(
         application_number: 출원번호 (필수, 예: '1020200123456')
         response_format: 응답 형식 ('markdown' 또는 'json')
     """
-    # Get API key from session config or environment
-    api_key = get_config_value("kiprisApiKey") or os.getenv("KIPRIS_API_KEY", "")
-    if api_key:
-        init_client_with_key(api_key)
-    
     client = get_kipris_client()
     if client is None:
         return f"❌ 오류: {get_init_error() or 'API 클라이언트 초기화 실패'}"
@@ -249,11 +200,6 @@ async def kipris_get_citing_patents(
         application_number: 기준 특허의 출원번호 (필수)
         response_format: 응답 형식 ('markdown' 또는 'json')
     """
-    # Get API key from session config or environment
-    api_key = get_config_value("kiprisApiKey") or os.getenv("KIPRIS_API_KEY", "")
-    if api_key:
-        init_client_with_key(api_key)
-    
     client = get_kipris_client()
     if client is None:
         return f"❌ 오류: {get_init_error() or 'API 클라이언트 초기화 실패'}"
@@ -280,39 +226,8 @@ async def kipris_get_citing_patents(
 
 def main():
     """서버 실행 진입점"""
-    transport_mode = os.getenv("TRANSPORT", "stdio")
-    
-    if transport_mode == "http":
-        # HTTP mode for Smithery Container deployment
-        print("Korean Patent MCP Server starting in HTTP mode...", file=sys.stderr)
-        
-        # Setup Starlette app with streamable HTTP
-        # DNS rebinding protection is disabled via transport_security above
-        app = mcp.streamable_http_app()
-        
-        # IMPORTANT: Add CORS middleware for browser-based clients
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=["*"],
-            allow_credentials=True,
-            allow_methods=["GET", "POST", "OPTIONS", "DELETE"],
-            allow_headers=["*"],
-            expose_headers=["mcp-session-id", "mcp-protocol-version"],
-            max_age=86400,
-        )
-        
-        # Apply SmitheryConfigMiddleware for per-request config extraction
-        app = SmitheryConfigMiddleware(app)
-        
-        # Use Smithery-required PORT environment variable
-        port = int(os.environ.get("PORT", 8081))
-        print(f"Listening on port {port}", file=sys.stderr)
-        
-        uvicorn.run(app, host="0.0.0.0", port=port, log_level="debug")
-    else:
-        # Default stdio mode for local development
-        print("Korean Patent MCP Server starting in stdio mode...", file=sys.stderr)
-        mcp.run()
+    print("Korean Patent MCP Server starting in stdio mode...", file=sys.stderr)
+    mcp.run()
 
 
 if __name__ == "__main__":

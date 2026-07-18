@@ -3,20 +3,17 @@ KIPRIS API Client for MCP Server
 한국 특허정보 검색서비스 API 클라이언트
 """
 import os
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
 from typing import List, Dict, Optional, Any
 from dataclasses import dataclass
 import httpx
-from dotenv import load_dotenv
-
-load_dotenv()
 
 
 @dataclass
 class KiprisConfig:
     """KIPRIS API 설정"""
     api_key: str
-    base_url: str = "http://plus.kipris.or.kr/openapi/rest"
+    base_url: str = "https://plus.kipris.or.kr/openapi/rest"
     timeout: int = 30
     max_retries: int = 3
     
@@ -27,7 +24,7 @@ class KiprisConfig:
         if not api_key:
             raise ValueError(
                 "KIPRIS_API_KEY 환경변수가 설정되지 않았습니다. "
-                ".env 파일에 KIPRIS_API_KEY=your_key 형식으로 추가하세요."
+                "MCP 프로세스 환경에 KIPRIS_API_KEY를 설정하세요."
             )
         return cls(api_key=api_key)
 
@@ -54,7 +51,10 @@ class KiprisAPIClient:
             config: KIPRIS API 설정 (None이면 환경변수에서 로드)
         """
         self.config = config or KiprisConfig.from_env()
-        self.client = httpx.AsyncClient(timeout=self.config.timeout)
+        self.client = httpx.AsyncClient(
+            timeout=self.config.timeout,
+            follow_redirects=False,
+        )
     
     async def close(self):
         """HTTP 클라이언트 종료"""
@@ -82,14 +82,12 @@ class KiprisAPIClient:
             try:
                 response = await self.client.get(url, params=params)
                 if response.status_code == 200:
+                    if len(response.content) > 10 * 1024 * 1024:
+                        raise ValueError("KIPRIS API 응답이 허용 크기를 초과했습니다.")
                     return ET.fromstring(response.content)
                 else:
                     if attempt == self.config.max_retries - 1:
-                        raise httpx.HTTPStatusError(
-                            f"API 응답 오류: {response.status_code}",
-                            request=response.request,
-                            response=response
-                        )
+                        raise RuntimeError(f"KIPRIS API 응답 오류: {response.status_code}")
             except httpx.TimeoutException:
                 if attempt == self.config.max_retries - 1:
                     raise
